@@ -4,6 +4,19 @@ import { badRequest } from '../../lib/errors.js';
 
 const expo = new Expo();
 
+/** Registro de una notificación ya enviada (o null). Ver el modelo SentNotification. */
+export function getSentNotification(userId, type, itemId) {
+  return prisma.sentNotification.findUnique({ where: { userId_type_itemId: { userId, type, itemId } } });
+}
+
+export function saveSentNotification(userId, type, itemId, stamp = 0) {
+  return prisma.sentNotification.upsert({
+    where: { userId_type_itemId: { userId, type, itemId } },
+    update: { stamp },
+    create: { userId, type, itemId, stamp },
+  });
+}
+
 export async function registerPushToken(userId, pushToken, platform) {
   if (!Expo.isExpoPushToken(pushToken)) {
     throw badRequest('Push token inválido');

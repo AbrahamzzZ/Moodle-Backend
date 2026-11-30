@@ -1,5 +1,29 @@
 import { callMoodle } from '../../moodle/client.js';
 import { uploadDraftFile } from '../../moodle/files.js';
+import { ADMIN_TOKEN } from '../../moodle/tokens.js';
+
+/**
+ * Estado de la entrega de un usuario en varias tareas.
+ */
+export async function getUserSubmissionStatuses(userId, assignmentIds) {
+  const statuses = new Map();
+  if (!assignmentIds.length) return statuses;
+
+  const { assignments = [] } = await callMoodle(ADMIN_TOKEN, 'mod_assign_get_submissions', {
+    assignmentids: assignmentIds,
+  });
+
+  for (const assignment of assignments) {
+    // Si la tarea permite reintentos hay un registro por intento: vale el más reciente.
+    const latest = (assignment.submissions ?? [])
+      .filter(submission => submission.userid === userId)
+      .sort((a, b) => (b.attemptnumber ?? 0) - (a.attemptnumber ?? 0))[0];
+
+    if (latest) statuses.set(assignment.assignmentid, latest.status);
+  }
+
+  return statuses;
+}
 
 function getSubmissionStatus(taskId, token) {
   return callMoodle(token, 'mod_assign_get_submission_status', { assignid: taskId });
