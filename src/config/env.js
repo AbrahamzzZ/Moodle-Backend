@@ -33,6 +33,17 @@ export const env = {
     /** Cuántos minutos antes del cierre del foro se avisa. */
     windowMinutes: Number(process.env.FORUM_REMINDER_WINDOW_MINUTES) || 24 * 60,
   },
+
+  assignReminder: {
+    cron: process.env.ASSIGN_REMINDER_CRON || '*/5 * * * *',
+    /** Cuántos minutos antes del vencimiento de la tarea se avisa. */
+    windowMinutes: Number(process.env.ASSIGN_REMINDER_WINDOW_MINUTES) || 24 * 60,
+  },
+
+  gradeNotifier: {
+    /** Cada cuánto se revisa si hay calificaciones nuevas. */
+    cron: process.env.GRADE_NOTIFIER_CRON || '*/5 * * * *',
+  },
 };
 
 // Prisma lee DATABASE_URL directamente; se valida aquí para fallar pronto.

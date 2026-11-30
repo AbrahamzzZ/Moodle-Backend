@@ -1,55 +1,29 @@
 import { env } from '../config/env.js';
 import prisma from '../lib/prisma.js';
 import { ADMIN_TOKEN } from '../moodle/tokens.js';
-import { getDiscussionPosts, getDiscussions, getForums } from '../modules/forum/forum.service.js';
+import { getForums, hasUserParticipated } from '../modules/forum/forum.service.js';
 import { getUserCourses } from '../modules/courses/courses.service.js';
 import { getUserRoleInCourse } from '../modules/auth/auth.service.js';
 import { sendPushToUser } from '../modules/notifications/notifications.service.js';
+import { cached, createUserJob, formatTimeLeft } from './userJob.js';
 
-// El job corre sin un usuario conectado: usa el token admin para consultar Moodle.
+/**
+ * Recordatorio de foros por cerrar en los que el estudiante aún no participó.
+ * Corre sin un usuario conectado: usa el token admin para consultar Moodle.
+ */
 const REMINDER_WINDOW_SECONDS = env.forumReminder.windowMinutes * 60;
-
-let isRunning = false;
 
 function getForumDeadline(forum) {
   return forum.duedate || forum.cutoffdate || 0;
 }
 
-function formatTimeLeft(seconds) {
-  const minutes = Math.max(1, Math.round(seconds / 60));
-  if (minutes < 60) return `${minutes} min`;
-  const hours = Math.round(minutes / 60);
-  return `${hours} h`;
-}
-
-async function userHasParticipated(userId, forumId) {
-  const localReply = await prisma.forumReplyStatus.findFirst({
-    where: { userId, forumId, replied: true },
-  });
-  if (localReply) return true;
-
-  const { discussions = [] } = await getDiscussions(forumId, ADMIN_TOKEN);
-
-  for (const discussion of discussions) {
-    if (discussion.userid === userId) return true;
-
-    // Hay que tener en cuenta en esta respuesta "id" es el primer post; el id de la discusión es "discussion".
-    const { posts = [] } = await getDiscussionPosts(discussion.discussion, ADMIN_TOKEN);
-    if (posts.some(post => post.author?.id === userId)) return true;
-  }
-
-  return false;
-}
-
-async function processUser(userId, now, forumsCache) {
+async function processUser(userId, { now, cache }) {
   const courses = await getUserCourses(userId, ADMIN_TOKEN);
 
   for (const course of courses) {
-    if (!forumsCache.has(course.id)) {
-      forumsCache.set(course.id, await getForums([course.id], ADMIN_TOKEN));
-    }
+    const forums = await cached(cache, `forums:${course.id}`, () => getForums([course.id], ADMIN_TOKEN));
 
-    const expiringForums = forumsCache.get(course.id).filter(forum => {
+    const expiringForums = forums.filter(forum => {
       const deadline = getForumDeadline(forum);
       return deadline > now && deadline - now <= REMINDER_WINDOW_SECONDS;
     });
@@ -66,7 +40,7 @@ async function processUser(userId, now, forumsCache) {
       });
       if (alreadySent) continue;
 
-      if (await userHasParticipated(userId, forum.id)) continue;
+      if (await hasUserParticipated(userId, forum.id, ADMIN_TOKEN)) continue;
 
       const timeLeft = formatTimeLeft(getForumDeadline(forum) - now);
       const delivered = await sendPushToUser(userId, {
@@ -85,25 +59,4 @@ async function processUser(userId, now, forumsCache) {
   }
 }
 
-export async function runForumReminderJob() {
-  if (isRunning) return;
-  isRunning = true;
-
-  try {
-    const now = Math.floor(Date.now() / 1000);
-    const users = await prisma.userPushToken.findMany({ select: { userId: true } });
-    const forumsCache = new Map();
-
-    for (const { userId } of users) {
-      try {
-        await processUser(userId, now, forumsCache);
-      } catch (error) {
-        console.error(`[recordatorios] Error con usuario ${userId}:`, error.message);
-      }
-    }
-  } catch (error) {
-    console.error('[recordatorios] Error general:', error.message);
-  } finally {
-    isRunning = false;
-  }
-}
+export const runForumReminderJob = createUserJob('recordatorios', processUser);

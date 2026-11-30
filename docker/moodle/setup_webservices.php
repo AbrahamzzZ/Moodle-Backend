@@ -22,6 +22,7 @@ $functions = [
     'gradereport_user_get_grade_items',
     'mod_assign_get_assignments',
     'mod_assign_get_submission_status',
+    'mod_assign_get_submissions',
     'mod_assign_get_user_assignments',
     'mod_assign_save_submission',
     'mod_assign_submit_for_grading',

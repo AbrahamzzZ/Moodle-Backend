@@ -1,7 +1,7 @@
 import axios from 'axios';
 import qs from 'qs';
 import { env } from '../config/env.js';
-import { MoodleError } from '../lib/errors.js';
+import { AppError, MoodleError } from '../lib/errors.js';
 
 /**
  * Llama a una función de la API REST de Moodle.
@@ -17,15 +17,24 @@ export async function callMoodle(token, wsfunction, params = {}, { method = 'GET
 
   const payload = { wstoken: token, wsfunction, moodlewsrestformat: 'json', ...params };
 
-  const response =
-    method === 'POST'
-      ? await axios.post(env.moodle.url, qs.stringify(payload), {
-          headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
-        })
-      : await axios.get(env.moodle.url, {
-          params: payload,
-          paramsSerializer: p => qs.stringify(p),
-        });
+  let response;
+  try {
+    response =
+      method === 'POST'
+        ? await axios.post(env.moodle.url, qs.stringify(payload), {
+            headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+          })
+        : await axios.get(env.moodle.url, {
+            params: payload,
+            paramsSerializer: p => qs.stringify(p),
+          });
+  } catch (error) {
+    // Sin respuesta de Moodle.
+    if (!error.response) {
+      throw new AppError(503, `No se pudo conectar con Moodle en ${env.moodle.url} (${error.code ?? error.message}). ¿Está levantado Docker?`);
+    }
+    throw error;
+  }
 
   if (response.data?.exception) {
     throw new MoodleError(response.data);

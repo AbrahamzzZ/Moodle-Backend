@@ -16,6 +16,28 @@ export async function getDiscussionPosts(discussionId, token) {
 }
 
 /**
+ * ¿El usuario ya participó en el foro?
+ * Primero mira el registro local de respuestas hechas desde la app; si no hay, revisa Moodle.
+ */
+export async function hasUserParticipated(userId, forumId, token) {
+  const localReply = await prisma.forumReplyStatus.findFirst({
+    where: { userId, forumId, replied: true },
+  });
+  if (localReply) return true;
+
+  const { discussions = [] } = await getDiscussions(forumId, token);
+
+  for (const discussion of discussions) {
+    if (discussion.userid === userId) return true;
+
+    const { posts = [] } = await getDiscussionPosts(discussion.discussion, token);
+    if (posts.some(post => post.author?.id === userId)) return true;
+  }
+
+  return false;
+}
+
+/**
  * Responde a un post con el token del usuario y lo registra localmente para que el job de recordatorios no le avise.
  */
 export async function replyToPost({ userId, courseId, postId, message, token }) {
