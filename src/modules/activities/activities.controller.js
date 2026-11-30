@@ -10,7 +10,7 @@ import {
 /** GET /api/activities?courseIds=1&courseIds=2 */
 export async function listActivities(req, res) {
   const courseIds = toIdList(req.query.courseIds, 'courseIds');
-  const activities = await withUserToken(req.user.id, token => getActivitiesForCourses(courseIds, token));
+  const activities = await withUserToken(req.user.id, token => getActivitiesForCourses(courseIds, token, req.user.id));
   res.json({ ok: true, activities });
 }
 
