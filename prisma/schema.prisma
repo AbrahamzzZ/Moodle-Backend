@@ -46,3 +46,17 @@ model UserMoodleToken {
   token     String
   updatedAt DateTime @updatedAt
 }
+
+/// Notificaciones push ya enviadas, para no repetirlas.
+/// type: "assign-reminder" (tarea por vencer), "grade" (calificación) o "grade-seed" (marca interna).
+/// stamp: versión del elemento notificado (p. ej. fecha de la calificación) para detectar cambios.
+model SentNotification {
+  id        Int      @id @default(autoincrement())
+  userId    Int
+  type      String
+  itemId    Int
+  stamp     Int      @default(0)
+  updatedAt DateTime @updatedAt
+
+  @@unique([userId, type, itemId])
+}
