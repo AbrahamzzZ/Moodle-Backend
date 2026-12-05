@@ -45,5 +45,5 @@ run_as_www "php /opt/moodle-setup/setup_webservices.php"
   done
 ) &
 
-echo "[moodle] Listo: http://localhost:8080"
+echo "[moodle] Listo: ${MOODLE_WWWROOT:-http://localhost:8081}"
 exec apache2-foreground
