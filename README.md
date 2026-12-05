@@ -3,7 +3,7 @@
 Backend en Node.js + Express que conecta la app móvil con Moodle: autenticación con Google, cursos, tareas,
 foros, recursos, calificaciones, perfil y notificaciones push.
 
-📘 **Arquitectura, API y guía para extenderlo:** [docs/Manual_Tecnico_Backend.docx](docs/Manual_Tecnico_Backend.docx)
+**Arquitectura, API y detalles de calificación docente:** [docs/Manual_Tecnico.docx](docs/Manual_Tecnico.docx)
 
 ## Requisitos
 
@@ -34,7 +34,7 @@ web, el plugin `local_moodleapp` y un token para el backend. Para ver ese token:
 docker compose logs moodle | grep MOODLE_
 ```
 
-Moodle queda en http://localhost:8080 — usuario `admin`, contraseña `Admin123!`.
+Moodle queda en http://localhost:8081 — usuario `admin`, contraseña `Admin123!`.
 
 **3. Configurar el `.env`**
 
@@ -42,7 +42,7 @@ Copiar `.env.example` a `.env` y completar:
 
 ```env
 DATABASE_URL="file:./notifications.db"
-MOODLE_URL=http://localhost:8080/webservice/rest/server.php
+MOODLE_URL=http://localhost:8081/webservice/rest/server.php
 MOODLE_TOKEN=<token del paso 2>
 JWT_SECRET=<un texto secreto>
 JWT_EXPIRES=1d
@@ -68,6 +68,8 @@ El servidor queda en http://localhost:3000 (`GET /health` → `{ "ok": true }`).
 
 El login busca al usuario en Moodle **por email**: cada estudiante debe existir en Moodle con el mismo correo
 de su cuenta de Google y estar matriculado en sus cursos (*Administración del sitio → Usuarios*).
+
+El manual documenta la API y el uso móvil de la calificación docente.
 
 ## Comandos útiles
 

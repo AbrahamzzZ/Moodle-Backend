@@ -1,6 +1,7 @@
 import { callMoodle } from '../../moodle/client.js';
 import { uploadDraftFile } from '../../moodle/files.js';
 import { ADMIN_TOKEN } from '../../moodle/tokens.js';
+import { badRequest, forbidden, notFound } from '../../lib/errors.js';
 
 /**
  * Estado de la entrega de un usuario en varias tareas.
@@ -23,6 +24,154 @@ export async function getUserSubmissionStatuses(userId, assignmentIds) {
   }
 
   return statuses;
+}
+
+export async function getCourseAssignmentOverview(courseId, token) {
+  const [courseData, enrolledUsers] = await Promise.all([
+    callMoodle(token, 'mod_assign_get_assignments', { courseids: [courseId] }),
+    callMoodle(token, 'core_enrol_get_enrolled_users', { courseid: courseId }),
+  ]);
+  const assignments = courseData.courses
+    ?.find(course => course.id === courseId)
+    ?.assignments ?? [];
+  const students = enrolledUsers.filter(user =>
+    user.roles?.some(role => role.shortname === 'student')
+  );
+
+  if (!assignments.length) return [];
+
+  const [submissionResponse, gradeResponse] = await Promise.all([
+    callMoodle(token, 'mod_assign_get_submissions', {
+      assignmentids: assignments.map(assignment => assignment.id),
+    }),
+    callMoodle(token, 'mod_assign_get_grades', {
+      assignmentids: assignments.map(assignment => assignment.id),
+    }),
+  ]);
+  const submissionData = submissionResponse.assignments ?? [];
+  const submissionsByAssignment = new Map(
+    submissionData.map(assignment => [assignment.assignmentid, assignment.submissions ?? []])
+  );
+  const gradesByAssignment = new Map(
+    (gradeResponse.assignments ?? []).map(assignment => [
+      assignment.assignmentid,
+      new Map((assignment.grades ?? []).map(grade => [grade.userid, grade])),
+    ])
+  );
+
+  return assignments.map(assignment => {
+    const submissions = submissionsByAssignment.get(assignment.id) ?? [];
+    const grades = gradesByAssignment.get(assignment.id) ?? new Map();
+    const studentSubmissions = students.map(student => {
+      const latest = submissions
+        .filter(submission => submission.userid === student.id)
+        .sort((a, b) => (b.attemptnumber ?? 0) - (a.attemptnumber ?? 0))[0];
+      const grade = grades.get(student.id);
+      const plugins = latest?.plugins ?? [];
+      const onlineText = plugins
+        .find(plugin => plugin.type === 'onlinetext')
+        ?.editorfields?.[0]?.text ?? '';
+      const files = (plugins.find(plugin => plugin.type === 'file')?.fileareas ?? [])
+        .flatMap(filearea => filearea.files ?? [])
+        .map(file => ({
+          filename: file.filename,
+          fileurl: file.fileurl,
+          filesize: file.filesize,
+        }));
+      const status = latest?.status ?? 'not_submitted';
+      const needsGrading = status === 'submitted' && !grade && latest?.gradingstatus !== 'graded';
+
+      return {
+        userId: student.id,
+        fullname: student.fullname,
+        status,
+        needsGrading,
+        lastModified: latest?.timemodified || latest?.timecreated || null,
+        attemptNumber: latest?.attemptnumber ?? 0,
+        onlineText,
+        files,
+        grade: grade?.grade != null && Number(grade.grade) >= 0 ? Number(grade.grade) : null,
+        gradedAt: grade?.timemodified || null,
+      };
+    });
+
+    return {
+      id: assignment.id,
+      name: assignment.name,
+      courseId: assignment.course,
+      gradeMax: Number(assignment.grade) > 0 ? Number(assignment.grade) : null,
+      duedate: assignment.duedate || null,
+      submittedCount: studentSubmissions.filter(student => student.status === 'submitted').length,
+      pendingGradeCount: studentSubmissions.filter(student => student.needsGrading).length,
+      students: studentSubmissions,
+    };
+  });
+}
+
+export async function gradeAssignmentSubmission({
+  courseId,
+  assignmentId,
+  userId,
+  grade,
+  comments,
+  token,
+}) {
+  const [courseData, enrolledUsers, submissionResponse] = await Promise.all([
+    callMoodle(token, 'mod_assign_get_assignments', { courseids: [courseId] }),
+    callMoodle(token, 'core_enrol_get_enrolled_users', { courseid: courseId }),
+    callMoodle(token, 'mod_assign_get_submissions', { assignmentids: [assignmentId] }),
+  ]);
+  const assignment = courseData.courses
+    ?.find(course => course.id === courseId)
+    ?.assignments?.find(item => item.id === assignmentId);
+
+  if (!assignment) throw notFound('Tarea no encontrada en este curso');
+
+  const student = enrolledUsers.find(user =>
+    user.id === userId && user.roles?.some(role => role.shortname === 'student')
+  );
+  if (!student) throw forbidden('El estudiante no está matriculado en este curso');
+
+  const gradeMax = Number(assignment.grade);
+  if (!Number.isFinite(gradeMax) || gradeMax <= 0) {
+    throw badRequest('Esta tarea no usa una escala numérica compatible con la calificación móvil');
+  }
+  if (!Number.isFinite(grade) || grade < 0 || grade > gradeMax) {
+    throw badRequest(`La nota debe estar entre 0 y ${gradeMax}`);
+  }
+
+  const currentSubmission = submissionResponse.assignments
+    ?.find(item => item.assignmentid === assignmentId)
+    ?.submissions
+    ?.filter(item => item.userid === userId)
+    ?.sort((a, b) => (b.attemptnumber ?? 0) - (a.attemptnumber ?? 0))[0];
+  if (!currentSubmission || currentSubmission.status !== 'submitted') {
+    throw badRequest('Solo se pueden calificar entregas enviadas');
+  }
+
+  await callMoodle(
+    token,
+    'mod_assign_save_grade',
+    {
+      assignmentid: assignmentId,
+      userid: userId,
+      grade,
+      attemptnumber: currentSubmission.attemptnumber ?? 0,
+      addattempt: 0,
+      workflowstate: '',
+      applytoall: 0,
+      plugindata: comments.trim()
+        ? {
+            assignfeedbackcomments_editor: {
+              text: comments,
+              format: 1,
+              itemid: 0,
+            },
+          }
+        : {},
+    },
+    { method: 'POST' }
+  );
 }
 
 function getSubmissionStatus(taskId, token) {
@@ -67,6 +216,7 @@ export async function getTaskDetail({ courseId, taskId, token }) {
     cmid: assignment.cmid,
     courseId: assignment.course,
     name: assignment.name,
+    gradeMax: Number(assignment.grade) > 0 ? Number(assignment.grade) : null,
     intro: assignment.intro ?? '',
     duedate: assignment.duedate || null,
     cutoffdate: assignment.cutoffdate || null,

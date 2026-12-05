@@ -18,11 +18,11 @@ $CFG->dboptions = array(
   'dbcollation' => 'utf8mb4_unicode_ci',
 );
 
-// SOLO PARA DESARROLLO: la URL se toma del host con el que se accede (localhost:8080 desde el PC, 192.168.x.x:8080 desde el celular).
+// SOLO PARA DESARROLLO: la URL se toma del host con el que se accede (localhost:8081 desde el PC, 192.168.x.x:8081 desde el celular).
 if (!empty($_SERVER['HTTP_HOST'])) {
   $CFG->wwwroot = 'http://' . $_SERVER['HTTP_HOST'];
 } else {
-  $CFG->wwwroot = getenv('MOODLE_WWWROOT') ?: 'http://localhost:8080';
+  $CFG->wwwroot = getenv('MOODLE_WWWROOT') ?: 'http://localhost:8081';
 }
 
 $CFG->dataroot  = '/var/www/moodledata';

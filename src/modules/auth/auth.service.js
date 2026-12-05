@@ -33,8 +33,9 @@ export async function getUserRoleInCourse(userId, courseId) {
   const roles = enrolled.find(u => u.id === userId)?.roles ?? [];
   if (!roles.length) return null;
 
-  const shortname = roles[0].shortname;
-  if (shortname === 'student') return 'estudiante';
-  if (shortname === 'teacher' || shortname === 'editingteacher') return 'docente';
+  if (roles.some(role => role.shortname === 'teacher' || role.shortname === 'editingteacher')) {
+    return 'docente';
+  }
+  if (roles.some(role => role.shortname === 'student')) return 'estudiante';
   return 'otro';
 }
